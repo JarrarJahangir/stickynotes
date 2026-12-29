@@ -1,0 +1,22 @@
+name: Windows installer
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup update stable --no-self-update
+      - run: npm ci
+      - run: cargo test -p notes-core
+      - run: npm run tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sticky-notes-installer
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

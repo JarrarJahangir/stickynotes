@@ -70,7 +70,7 @@ So the first thing built is a one-note test for your PC:
 If any of these can't be made to work, I'll show you the alternatives before going further.
 
 ## Getting it onto your PC
-I work on a Linux machine, so the Windows installer has to be built elsewhere. My plan is a private GitHub repository that builds it automatically; you would create the repository (one form) and download the installer. Windows may warn that the app is from an unknown publisher, because it won't be code-signed.
+I work on a Linux machine, so the Windows installer has to be built elsewhere. A GitHub repository (yours is `stickynotes`, public by your choice) builds it automatically, and you download the installer from there. Windows may warn that the app is from an unknown publisher, because it won't be code-signed.
 
 ## Build order
 1. Desktop behavior test

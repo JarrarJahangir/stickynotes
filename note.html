@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Sticky note</title>
+  </head>
+  <body>
+    <main class="note">
+      <div class="glue" data-tauri-drag-region>Drag me here</div>
+      <textarea aria-label="Type something" placeholder="Click and type here"></textarea>
+      <fieldset>
+        <legend>Win+D method</legend>
+        <label><input type="radio" name="method" value="0" /> A</label>
+        <label><input type="radio" name="method" value="1" /> B</label>
+      </fieldset>
+      <div class="actions">
+        <button id="peek">Bring forward</button>
+        <button id="quit">Quit</button>
+      </div>
+    </main>
+    <script type="module" src="/src/spike.ts"></script>
+  </body>
+</html>
