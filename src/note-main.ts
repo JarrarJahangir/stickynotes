@@ -1,7 +1,7 @@
 import '@fontsource/patrick-hand'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { apply, getState, onState, setEnlarged, setPeek } from './api'
-import { renderNote } from './note'
+import { renderNote, tapTogglesSize } from './note'
 import './paper.css'
 import type { Op, Snapshot } from './types'
 
@@ -32,16 +32,23 @@ function draw(snapshot: Snapshot) {
 }
 
 async function resize(on: boolean) {
+  // Going back sends the note behind other windows; typing must not follow it.
+  if (!on) (document.activeElement as HTMLElement | null)?.blur()
   enlarged = on
   document.body.classList.toggle('enlarged', on)
   await setEnlarged(on)
 }
 
+// A text selection that ends on the paper is not a tap on it.
+let pressedOnPaper = false
+root.addEventListener('pointerdown', (event) => {
+  pressedOnPaper = tapTogglesSize(event.target as Element)
+})
+
 root.addEventListener('click', (event) => {
   const target = event.target as Element
-  if (target.closest('[data-enlarge]')) void resize(!enlarged)
-  // A click on the bare paper.
-  else if (!enlarged && target.matches('.paper, .tasks')) void resize(true)
+  const tapped = pressedOnPaper && tapTogglesSize(target)
+  if (target.closest('[data-enlarge]') || tapped) void resize(!enlarged)
 })
 
 root.addEventListener('pointerdown', (event) => {

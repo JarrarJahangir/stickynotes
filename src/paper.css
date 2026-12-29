@@ -79,7 +79,8 @@ li > button[data-remind], li > button[data-delete-task] { opacity: 0; font-famil
 li:hover > button, li:focus-within > button, .has-reminder > button[data-remind], .enlarged li > button { opacity: 0.8; }
 li > [data-toggle] { opacity: 1; }
 .reminder { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; font: 12px var(--ui); }
-.reminder input { border: 1px solid rgb(0 0 0 / 0.3); border-radius: 4px; background: rgb(255 255 255 / 0.55); }
+.reminder { align-items: center; }
+.reminder input { width: 52px; padding: 1px 4px; border: 1px solid rgb(0 0 0 / 0.3); border-radius: 4px; background: rgb(255 255 255 / 0.55); user-select: text; }
 .reminder button { border: 1px solid rgb(0 0 0 / 0.25); }
 
 .new-task { margin: 4px 12px 10px; padding: 3px 0; border: 0; border-bottom: 1.5px dashed rgb(0 0 0 / 0.3); background: transparent; font: 18px var(--hand); outline: none; }

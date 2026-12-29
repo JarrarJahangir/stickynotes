@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { note, task } from './fixtures'
-import { renderNote, toUnixSeconds } from './note'
+import { remindAt, renderNote, tapTogglesSize } from './note'
 import type { Op } from './types'
 
 let root: HTMLElement
@@ -99,13 +99,58 @@ describe('renderNote', () => {
   })
 })
 
-describe('toUnixSeconds', () => {
-  const now = new Date('2030-06-01T12:00').getTime()
-  it('converts a future local time', () => {
-    expect(toUnixSeconds('2030-06-01T13:00', now)).toBe(now / 1000 + 3600)
+describe('reminders', () => {
+  const now = 1_000_000_000_000
+
+  it('counts from now in seconds, minutes or hours', () => {
+    expect(remindAt('30', 'sec', now)).toBe(now / 1000 + 30)
+    expect(remindAt('5', 'min', now)).toBe(now / 1000 + 300)
+    expect(remindAt('2', 'hr', now)).toBe(now / 1000 + 7200)
   })
-  it('rejects the past and nonsense', () => {
-    expect(toUnixSeconds('2000-01-01T10:00', now)).toBeNull()
-    expect(toUnixSeconds('', now)).toBeNull()
+
+  it('never fires early when set part way through a second', () => {
+    expect(remindAt('10', 'sec', now + 400)).toBe(now / 1000 + 11)
+  })
+
+  it('rejects nothing, zero, negatives and fractions', () => {
+    for (const bad of ['', '0', '-5', '1.5', 'x']) expect(remindAt(bad, 'min', now)).toBeNull()
+  })
+
+  it('sends the chosen time when a unit is tapped', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(now)
+    renderNote(root, note({ tasks: [task('7', 'a')] }), send)
+    $('[data-remind]').click()
+    $<HTMLInputElement>('[data-amount]').value = '15'
+    $('[data-unit="sec"]').click()
+    expect(sent).toEqual([{ type: 'setReminder', note: '1', task: '7', at: now / 1000 + 15 }])
+    expect($('.reminder').hidden).toBe(true)
+  })
+
+  it('counts down on the note, then says the time is up', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(now)
+    renderNote(root, note({ tasks: [{ ...task('7', 'a'), remindAt: now / 1000 + 3725 }] }), send)
+    const when = () => $('.text small').textContent
+    expect(when()).toBe('in 1 h 2 min')
+    vi.advanceTimersByTime(3_600_000)
+    expect(when()).toBe('in 2 min 5 s')
+    vi.advanceTimersByTime(120_000)
+    expect(when()).toBe('in 5 s')
+    vi.advanceTimersByTime(5_000)
+    expect(when()).toBe('time’s up')
+  })
+})
+
+describe('tapping the note', () => {
+  beforeEach(() => renderNote(root, note({ tasks: [task('7', 'a')] }), send))
+
+  it('changes its size on any bare part of the paper', () => {
+    for (const s of ['.paper', '.tasks', '.tasks li', '.text']) expect(tapTogglesSize($(s))).toBe(true)
+  })
+
+  it('does not change its size on anything with its own job', () => {
+    const controls = ['.glue', '.grip', '[data-toggle]', '[data-task-text]', '[data-title]', '[data-new-task]', '.reminder', '.swatches', '.toast']
+    for (const s of controls) expect(tapTogglesSize($(s)), s).toBe(false)
   })
 })

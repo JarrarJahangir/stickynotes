@@ -16,7 +16,7 @@ You work on many things at once and some get forgotten. This app keeps each set 
 - A title and a checklist: add, edit, tick off and delete tasks.
 - Drag it by the glue strip to place it anywhere.
 - Five colors: canary `#FFE66D`, pink `#FF9EBB`, mint `#A8E6B0`, sky `#9FD4FF`, lavender `#CDB8FF`. Text is dark ink `#2B2A33`.
-- Clicking the note's paper enlarges it for reading and editing. Esc returns it.
+- Clicking the note's paper enlarges it for reading and editing. Clicking it again, or Esc, returns it.
 - Finished tasks move to the bottom.
 
 **Staying on the desktop**
@@ -27,7 +27,7 @@ You work on many things at once and some get forgotten. This app keeps each set 
 
 **Extras**
 - Starts with Windows (can be switched off).
-- An optional reminder time per task, shown as a Windows notification.
+- An optional reminder per task, set as seconds, minutes or hours from now, shown as a Windows notification.
 - Undo after deleting a task or note. Removed notes can be restored from the stack for 30 days.
 
 **Look and feel**

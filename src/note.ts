@@ -5,9 +5,32 @@ import { COLORS, type Note, type Op, type Task } from './types'
 const TASK_UNDO_MS = 6000
 const NOTE_UNDO_MS = 5000
 
-export function toUnixSeconds(value: string, nowMs: number): number | null {
-  const ms = new Date(value).getTime()
-  return ms > nowMs ? Math.floor(ms / 1000) : null
+const UNITS = { sec: 1, min: 60, hr: 3600 }
+type Unit = keyof typeof UNITS
+
+/** When a reminder `amount` units from now is due, in Unix seconds. */
+export function remindAt(amount: string, unit: Unit, nowMs: number): number | null {
+  const count = Number(amount)
+  return Number.isInteger(count) && count > 0 ? Math.ceil(nowMs / 1000) + count * UNITS[unit] : null
+}
+
+function countdown(at: number, nowMs: number): string {
+  const left = at - Math.floor(nowMs / 1000)
+  if (left <= 0) return 'time’s up'
+  const [h, m, s] = [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60]
+  const parts = h ? [`${h} h`, m && `${m} min`] : [m && `${m} min`, s && `${s} s`]
+  return `in ${parts.filter(Boolean).join(' ')}`
+}
+
+function showCountdowns(root: HTMLElement) {
+  for (const label of root.querySelectorAll<HTMLElement>('.text small')) {
+    label.textContent = label.dataset.at ? countdown(Number(label.dataset.at), Date.now()) : ''
+  }
+}
+
+/** Whether a tap here means "enlarge or shrink the note". */
+export function tapTogglesSize(target: Element): boolean {
+  return !target.closest('button, input, [data-task-text], .glue, .reminder, .swatches, .toast')
 }
 
 interface View {
@@ -43,8 +66,11 @@ const ROW = `
 <button data-remind aria-label="Set a reminder" title="Set a reminder">⏰</button>
 <button data-delete-task aria-label="Delete task" title="Delete task">×</button>
 <div class="reminder" hidden>
-  <input type="datetime-local" aria-label="Reminder time" />
-  <button data-set-reminder>Set</button>
+  <span>Remind me in</span>
+  <input type="number" min="1" max="999" step="1" data-amount aria-label="How long" />
+  <button data-unit="sec">sec</button>
+  <button data-unit="min">min</button>
+  <button data-unit="hr">hr</button>
   <button data-clear-reminder>Clear</button>
   <small></small>
 </div>`
@@ -71,6 +97,7 @@ export function renderNote(root: HTMLElement, note: Note, send: (op: Op) => void
   if (document.activeElement !== title) title.value = note.title
 
   renderTasks(find(root, '.tasks'), note.tasks)
+  showCountdowns(root)
 }
 
 function renderTasks(list: HTMLElement, tasks: Task[]) {
@@ -90,10 +117,8 @@ function renderTasks(list: HTMLElement, tasks: Task[]) {
     find(row, '[data-toggle]').setAttribute('aria-checked', String(task.done))
     const text = find(row, '[data-task-text]')
     if (document.activeElement !== text && text.textContent !== task.text) text.textContent = task.text
-    find(row, '.text small').textContent =
-      task.remindAt === null
-        ? ''
-        : new Date(task.remindAt * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
+    // A done task will not remind, so it shows no countdown.
+    find(row, '.text small').dataset.at = task.done || task.remindAt === null ? '' : String(task.remindAt)
     // Moving a row that is already in place would drop its focus.
     if (list.children[index] !== row) list.insertBefore(row, list.children[index] ?? null)
   })
@@ -117,6 +142,8 @@ function toast(root: HTMLElement, view: View, message: string, ms: number, undo:
 }
 
 function listen(root: HTMLElement, view: View) {
+  setInterval(() => showCountdowns(root), 1000)
+
   const taskOf = (element: Element) => {
     const id = element.closest<HTMLElement>('li')!.dataset.id!
     return view.note.tasks.find((t) => t.id === id)!
@@ -157,22 +184,30 @@ function listen(root: HTMLElement, view: View) {
       const panel = find(button.closest('li')!, '.reminder')
       panel.hidden = !panel.hidden
       find(panel, 'small').textContent = ''
-    } else if (has('data-set-reminder') || has('data-clear-reminder')) {
-      const panel = button.closest<HTMLElement>('.reminder')!
-      const at = has('data-clear-reminder') ? null : toUnixSeconds(find<HTMLInputElement>(panel, 'input').value, Date.now())
-      if (at === null && has('data-set-reminder')) {
-        find(panel, 'small').textContent = 'Pick a time in the future.'
-        return
-      }
-      view.send({ type: 'setReminder', note, task: taskOf(button).id, at })
-      panel.hidden = true
+      if (!panel.hidden) find(panel, 'input').focus()
+    } else if (button.dataset.unit || has('data-clear-reminder')) {
+      setReminder(button.closest<HTMLElement>('.reminder')!, button.dataset.unit as Unit | undefined)
     }
   })
+
+  /** Sets the reminder `unit`s from now, or clears it when there is no unit. */
+  const setReminder = (panel: HTMLElement, unit?: Unit) => {
+    const at = unit ? remindAt(find<HTMLInputElement>(panel, 'input').value, unit, Date.now()) : null
+    if (unit && at === null) {
+      find(panel, 'small').textContent = 'Type a number first.'
+      return
+    }
+    view.send({ type: 'setReminder', note: view.note.id, task: taskOf(panel).id, at })
+    find<HTMLInputElement>(panel, 'input').value = ''
+    panel.hidden = true
+  }
 
   root.addEventListener('keydown', (event) => {
     const target = event.target as HTMLElement
     if (event.isComposing) return
-    if (target.matches('[data-new-task]') && event.key === 'Enter') {
+    if (target.matches('[data-amount]') && event.key === 'Enter') {
+      setReminder(target.closest<HTMLElement>('.reminder')!, 'min')
+    } else if (target.matches('[data-new-task]') && event.key === 'Enter') {
       const box = target as HTMLInputElement
       const text = box.value.trim()
       if (!text) return
