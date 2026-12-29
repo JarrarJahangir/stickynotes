@@ -116,22 +116,75 @@ describe('reminders', () => {
     for (const bad of ['', '0', '-5', '1.5', 'x']) expect(remindAt(bad, 'min', now)).toBeNull()
   })
 
-  it('sends the chosen time when a unit is tapped', () => {
+  const openPicker = (over: Partial<ReturnType<typeof task>> = {}) => {
     vi.useFakeTimers()
     vi.setSystemTime(now)
-    renderNote(root, note({ tasks: [task('7', 'a')] }), send)
+    renderNote(root, note({ tasks: [{ ...task('7', 'a'), ...over }] }), send)
     $('[data-remind]').click()
-    $<HTMLInputElement>('[data-amount]').value = '15'
-    $('[data-unit="sec"]').click()
-    expect(sent).toEqual([{ type: 'setReminder', note: '1', task: '7', at: now / 1000 + 15 }])
+  }
+  const reminderIn = (seconds: number) => ({ type: 'setReminder', note: '1', task: '7', at: now / 1000 + seconds })
+  const amount = () => $<HTMLInputElement>('[data-amount]')
+
+  it('sets a quick time with one tap', () => {
+    openPicker()
+    $('[data-quick="30 sec"]').click()
+    expect(sent).toEqual([reminderIn(30)])
     expect($('.reminder').hidden).toBe(true)
+  })
+
+  it('sets a chosen number and unit, showing it on the button first', () => {
+    openPicker()
+    expect($('[data-set]').textContent).toBe('Remind me in 10 min')
+    $('[data-unit="hr"]').click()
+    $('[data-step="1"]').click()
+    expect($('[data-unit="hr"]').getAttribute('aria-pressed')).toBe('true')
+    expect($('[data-unit="min"]').getAttribute('aria-pressed')).toBe('false')
+    expect($('[data-set]').textContent).toBe('Remind me in 11 hr')
+    expect(sent).toEqual([])
+    $('[data-set]').click()
+    expect(sent).toEqual([reminderIn(11 * 3600)])
+  })
+
+  it('keeps the stepper between 1 and 999', () => {
+    openPicker()
+    amount().value = '1'
+    $('[data-step="-1"]').click()
+    expect(amount().value).toBe('1')
+    amount().value = '999'
+    $('[data-step="1"]').click()
+    expect(amount().value).toBe('999')
+  })
+
+  it('sets the typed time on Enter, and asks for a number if there is none', () => {
+    openPicker()
+    amount().value = ''
+    enter(amount())
+    expect(sent).toEqual([])
+    expect($('.reminder').textContent).toContain('Type a number first.')
+    amount().value = '2'
+    enter(amount())
+    expect(sent).toEqual([reminderIn(120)])
+  })
+
+  it('offers to clear only a reminder that exists', () => {
+    openPicker()
+    expect($('[data-clear-reminder]').hidden).toBe(true)
+    renderNote(root, note({ tasks: [{ ...task('7', 'a'), remindAt: now / 1000 + 60 }] }), send)
+    expect($('[data-clear-reminder]').hidden).toBe(false)
+  })
+
+  it('opens the picker again from the countdown', () => {
+    openPicker({ remindAt: now / 1000 + 60 })
+    $('[data-remind]').click()
+    $('button.when').click()
+    expect($('.reminder').hidden).toBe(false)
   })
 
   it('counts down on the note, then says the time is up', () => {
     vi.useFakeTimers()
     vi.setSystemTime(now)
     renderNote(root, note({ tasks: [{ ...task('7', 'a'), remindAt: now / 1000 + 3725 }] }), send)
-    const when = () => $('.text small').textContent
+    const when = () => $('.when').textContent
     expect(when()).toBe('in 1 h 2 min')
     vi.advanceTimersByTime(3_600_000)
     expect(when()).toBe('in 2 min 5 s')

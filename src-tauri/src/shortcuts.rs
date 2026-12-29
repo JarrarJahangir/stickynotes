@@ -1,11 +1,23 @@
+use std::sync::Mutex;
+
 use notes_core::shortcuts::{register, Shortcut};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::{app, desktop, windows};
 
+/// Keeps two registrations from interleaving.
+static REGISTERING: Mutex<()> = Mutex::new(());
+
+/// Switches the shortcuts off while new keys are being recorded.
+pub fn pause(handle: &AppHandle) {
+    let _guard = REGISTERING.lock().unwrap();
+    let _ = handle.global_shortcut().unregister_all();
+}
+
 /// (Re)registers the shortcuts from the settings.
 pub fn apply(handle: &AppHandle) {
+    let _guard = REGISTERING.lock().unwrap();
     let shortcuts = handle.global_shortcut();
     let _ = shortcuts.unregister_all();
     let settings = app::state(handle).settings;

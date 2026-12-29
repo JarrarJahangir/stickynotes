@@ -62,6 +62,16 @@ async fn set_enlarged(app: AppHandle, window: WebviewWindow, enlarged: bool) -> 
 }
 
 #[tauri::command]
+async fn pause_shortcuts(app: AppHandle, paused: bool) {
+    if paused {
+        shortcuts::pause(&app);
+    } else {
+        shortcuts::apply(&app);
+        app::publish(&app);
+    }
+}
+
+#[tauri::command]
 fn set_peek(app: AppHandle, on: bool) {
     app::set_peek(&app, on);
 }
@@ -146,6 +156,11 @@ fn window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::Focused(false) if is_note || label == "quickadd" => {
             windows::lost_focus(app.clone(), label.into());
         }
+        // Closed in the middle of recording a shortcut: switch them back on.
+        WindowEvent::Destroyed if label == "stack" => {
+            let app = app.clone();
+            std::thread::spawn(move || shortcuts::apply(&app));
+        }
         WindowEvent::Destroyed if is_note => {
             windows::forget(app, label);
             // Reopens a note that is still wanted, e.g. after Explorer restarted.
@@ -162,7 +177,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .invoke_handler(tauri::generate_handler![
-            get_state, apply_op, peel_note, quick_add, set_enlarged, set_peek, close_window
+            get_state, apply_op, peel_note, quick_add, set_enlarged, set_peek, pause_shortcuts, close_window
         ])
         .setup(|app| {
             let handle = app.handle();

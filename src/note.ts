@@ -23,9 +23,21 @@ function countdown(at: number, nowMs: number): string {
 }
 
 function showCountdowns(root: HTMLElement) {
-  for (const label of root.querySelectorAll<HTMLElement>('.text small')) {
-    label.textContent = label.dataset.at ? countdown(Number(label.dataset.at), Date.now()) : ''
+  for (const badge of root.querySelectorAll<HTMLElement>('.when')) {
+    const at = Number(badge.dataset.at)
+    badge.hidden = !at
+    badge.textContent = at ? countdown(at, Date.now()) : ''
+    badge.classList.toggle('due', !!at && at <= Date.now() / 1000)
   }
+}
+
+const unitOf = (panel: Element) =>
+  panel.querySelector<HTMLElement>('[data-unit][aria-pressed="true"]')!.dataset.unit as Unit
+
+/** The main button says what it is about to do. */
+function preview(panel: Element) {
+  const amount = panel.querySelector<HTMLInputElement>('[data-amount]')!.value
+  panel.querySelector('[data-set]')!.textContent = `Remind me in ${amount || '…'} ${unitOf(panel)}`
 }
 
 /** Whether a tap here means "enlarge or shrink the note". */
@@ -62,17 +74,28 @@ const SKELETON = `
 
 const ROW = `
 <button data-toggle role="checkbox" aria-label="Done"></button>
-<div class="text"><span data-task-text contenteditable="plaintext-only" spellcheck="false"></span><small></small></div>
+<div class="text"><span data-task-text contenteditable="plaintext-only" spellcheck="false"></span><button class="when" data-open-reminder title="Change the reminder" hidden></button></div>
 <button data-remind aria-label="Set a reminder" title="Set a reminder">⏰</button>
 <button data-delete-task aria-label="Delete task" title="Delete task">×</button>
 <div class="reminder" hidden>
-  <span>Remind me in</span>
-  <input type="number" min="1" max="999" step="1" data-amount aria-label="How long" />
-  <button data-unit="sec">sec</button>
-  <button data-unit="min">min</button>
-  <button data-unit="hr">hr</button>
-  <button data-clear-reminder>Clear</button>
-  <small></small>
+  <div class="presets">
+    ${['30 sec', '5 min', '15 min', '1 hr'].map((time) => `<button data-quick="${time}">${time}</button>`).join('')}
+  </div>
+  <div class="custom">
+    <div class="stepper">
+      <button data-step="-1" aria-label="Less">−</button>
+      <input type="number" min="1" max="999" step="1" value="10" data-amount aria-label="How long" />
+      <button data-step="1" aria-label="More">+</button>
+    </div>
+    <div class="units" role="group" aria-label="Unit">
+      <button data-unit="sec" aria-pressed="false">sec</button>
+      <button data-unit="min" aria-pressed="true">min</button>
+      <button data-unit="hr" aria-pressed="false">hr</button>
+    </div>
+  </div>
+  <button data-set>Remind me in 10 min</button>
+  <button data-clear-reminder hidden>Clear reminder</button>
+  <small role="alert"></small>
 </div>`
 
 const find = <T extends HTMLElement = HTMLElement>(root: ParentNode, selector: string) =>
@@ -118,7 +141,8 @@ function renderTasks(list: HTMLElement, tasks: Task[]) {
     const text = find(row, '[data-task-text]')
     if (document.activeElement !== text && text.textContent !== task.text) text.textContent = task.text
     // A done task will not remind, so it shows no countdown.
-    find(row, '.text small').dataset.at = task.done || task.remindAt === null ? '' : String(task.remindAt)
+    find(row, '.when').dataset.at = task.done || task.remindAt === null ? '' : String(task.remindAt)
+    find(row, '[data-clear-reminder]').hidden = task.remindAt === null
     // Moving a row that is already in place would drop its focus.
     if (list.children[index] !== row) list.insertBefore(row, list.children[index] ?? null)
   })
@@ -180,33 +204,60 @@ function listen(root: HTMLElement, view: View) {
     } else if (button.dataset.color) {
       view.send({ type: 'setColor', note, color: button.dataset.color as Note['color'] })
       find(root, '.swatches').hidden = true
-    } else if (has('data-remind')) {
+    } else if (has('data-remind') || has('data-open-reminder')) {
       const panel = find(button.closest('li')!, '.reminder')
-      panel.hidden = !panel.hidden
+      panel.hidden = has('data-remind') && !panel.hidden
       find(panel, 'small').textContent = ''
-      if (!panel.hidden) find(panel, 'input').focus()
-    } else if (button.dataset.unit || has('data-clear-reminder')) {
-      setReminder(button.closest<HTMLElement>('.reminder')!, button.dataset.unit as Unit | undefined)
+      if (!panel.hidden) panel.scrollIntoView?.({ block: 'nearest' })
+    } else if (button.closest('.reminder')) {
+      pickTime(button, button.closest<HTMLElement>('.reminder')!)
     }
   })
 
-  /** Sets the reminder `unit`s from now, or clears it when there is no unit. */
-  const setReminder = (panel: HTMLElement, unit?: Unit) => {
-    const at = unit ? remindAt(find<HTMLInputElement>(panel, 'input').value, unit, Date.now()) : null
-    if (unit && at === null) {
-      find(panel, 'small').textContent = 'Type a number first.'
-      return
-    }
+  const sendReminder = (panel: HTMLElement, at: number | null) => {
     view.send({ type: 'setReminder', note: view.note.id, task: taskOf(panel).id, at })
-    find<HTMLInputElement>(panel, 'input').value = ''
     panel.hidden = true
   }
+
+  const setReminder = (panel: HTMLElement, amount: string, unit: Unit) => {
+    const at = remindAt(amount, unit, Date.now())
+    if (at === null) find(panel, 'small').textContent = 'Type a number first.'
+    else sendReminder(panel, at)
+  }
+
+  /** A button inside the time picker. */
+  const pickTime = (button: HTMLElement, panel: HTMLElement) => {
+    const amount = find<HTMLInputElement>(panel, '[data-amount]')
+    const { quick, step, unit } = button.dataset
+    if (quick) {
+      const [count, of] = quick.split(' ')
+      setReminder(panel, count, of as Unit)
+    } else if (step) {
+      amount.value = String(Math.min(999, Math.max(1, (Number(amount.value) || 0) + Number(step))))
+      preview(panel)
+    } else if (unit) {
+      for (const other of panel.querySelectorAll('[data-unit]')) {
+        other.setAttribute('aria-pressed', String(other === button))
+      }
+      preview(panel)
+    } else if (button.hasAttribute('data-set')) {
+      setReminder(panel, amount.value, unitOf(panel))
+    } else if (button.hasAttribute('data-clear-reminder')) {
+      sendReminder(panel, null)
+    }
+  }
+
+  root.addEventListener('input', (event) => {
+    const target = event.target as HTMLElement
+    if (target.matches('[data-amount]')) preview(target.closest('.reminder')!)
+  })
 
   root.addEventListener('keydown', (event) => {
     const target = event.target as HTMLElement
     if (event.isComposing) return
     if (target.matches('[data-amount]') && event.key === 'Enter') {
-      setReminder(target.closest<HTMLElement>('.reminder')!, 'min')
+      const panel = target.closest<HTMLElement>('.reminder')!
+      setReminder(panel, (target as HTMLInputElement).value, unitOf(panel))
     } else if (target.matches('[data-new-task]') && event.key === 'Enter') {
       const box = target as HTMLInputElement
       const text = box.value.trim()

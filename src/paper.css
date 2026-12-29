@@ -74,14 +74,33 @@ button:hover { background: rgb(0 0 0 / 0.08); }
 .text span:focus { background-color: rgb(255 255 255 / 0.4); }
 .done .text span { background-size: 100% 2px; }
 .done .text { opacity: 0.6; }
-.text small { display: block; font: 11px var(--ui); opacity: 0.75; }
+.when { display: table; margin-top: 3px; padding: 1px 9px; border-radius: 999px; background: rgb(255 255 255 / 0.65); font: 600 12px var(--ui); font-variant-numeric: tabular-nums; box-shadow: 0 1px 2px rgb(0 0 0 / 0.18); }
+.when::before { content: '⏰ '; }
+.when.due { background: var(--ink); color: #fff; animation: ring 0.45s ease-in-out 3; }
 li > button[data-remind], li > button[data-delete-task] { opacity: 0; font-family: var(--ui); }
 li:hover > button, li:focus-within > button, .has-reminder > button[data-remind], .enlarged li > button { opacity: 0.8; }
 li > [data-toggle] { opacity: 1; }
-.reminder { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; font: 12px var(--ui); }
-.reminder { align-items: center; }
-.reminder input { width: 52px; padding: 1px 4px; border: 1px solid rgb(0 0 0 / 0.3); border-radius: 4px; background: rgb(255 255 255 / 0.55); user-select: text; }
-.reminder button { border: 1px solid rgb(0 0 0 / 0.25); }
+/* Time picker: a small slip that unfolds under the task */
+.reminder { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; margin: 4px 0; padding: 8px; border-radius: 12px; background: rgb(255 255 255 / 0.62); box-shadow: 0 3px 8px -2px rgb(0 0 0 / 0.25); font: 12px var(--ui); animation: unfold 0.18s ease-out; }
+.presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.presets button { padding: 5px 0; border-radius: 999px; background: #fff; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 2px rgb(0 0 0 / 0.22); transition: translate 0.12s, box-shadow 0.12s; }
+.presets button:hover { background: #fff; translate: 0 -2px; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.25); }
+.presets button:active { translate: 0 1px; box-shadow: none; }
+.custom { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
+.stepper { display: flex; align-items: center; }
+.stepper button { width: 24px; height: 24px; padding: 0; border: 1.5px solid var(--ink); border-radius: 50%; font-size: 15px; line-height: 1; }
+.stepper input { width: 46px; border: 0; background: transparent; text-align: center; font: 26px/1 var(--hand); appearance: textfield; user-select: text; }
+.stepper input::-webkit-inner-spin-button { display: none; }
+.units { display: flex; padding: 2px; border-radius: 999px; background: rgb(0 0 0 / 0.09); }
+.units button { padding: 3px 8px; border-radius: 999px; }
+.units [aria-pressed='true'] { background: var(--ink); color: #fff; font-weight: 600; }
+.reminder [data-set] { padding: 7px; border-radius: 999px; background: var(--ink); color: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
+.reminder [data-set]:hover { filter: brightness(1.35); }
+.reminder [data-clear-reminder] { align-self: center; text-decoration: underline; }
+.reminder small:empty { display: none; }
+.reminder small { color: #8f1d1d; font-weight: 600; }
+@keyframes unfold { from { opacity: 0; clip-path: inset(0 0 60% 0); } to { clip-path: inset(-12px); } }
+@keyframes ring { 25% { rotate: -6deg; } 75% { rotate: 6deg; } }
 
 .new-task { margin: 4px 12px 10px; padding: 3px 0; border: 0; border-bottom: 1.5px dashed rgb(0 0 0 / 0.3); background: transparent; font: 18px var(--hand); outline: none; }
 .new-task:focus { border-bottom-style: solid; border-bottom-color: var(--ink); }
@@ -123,9 +142,13 @@ li > [data-toggle] { opacity: 1; }
 .settings summary { cursor: pointer; }
 .settings label { display: flex; flex-direction: column; gap: 3px; margin-top: 10px; }
 .settings .check { flex-direction: row; align-items: center; }
-.settings input:not([type='checkbox']) { padding: 4px 8px; border: 1px solid rgb(0 0 0 / 0.25); border-radius: 6px; background: #fff; user-select: text; }
-.settings button { margin-top: 10px; border: 1px solid rgb(0 0 0 / 0.25); background: #fff; }
+.shortcut { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.settings .recorder { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 4px 8px; border: 1.5px solid rgb(0 0 0 / 0.18); border-radius: 8px; background: #fff; }
+.settings .recorder:hover { border-color: var(--ink); }
+.settings .recorder[data-recording] { border: 1.5px dashed var(--ink); background: #fff7c2; }
+kbd { padding: 2px 8px; border: 1px solid rgb(0 0 0 / 0.3); border-bottom-width: 3px; border-radius: 5px; background: #fbfbfd; font: 600 12px var(--ui); }
+.hint { margin: 8px 0 0; opacity: 0.7; }
 
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  * { transition: none !important; animation: none !important; }
 }
