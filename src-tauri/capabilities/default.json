@@ -1,5 +1,5 @@
 {
   "identifier": "default",
-  "windows": ["note-*"],
+  "windows": ["note-*", "stack", "quickadd"],
   "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

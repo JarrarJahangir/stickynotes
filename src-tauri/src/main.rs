@@ -1,76 +1,177 @@
 // No console window in the installed app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app;
 mod desktop;
+mod reminders;
+mod shortcuts;
+mod windows;
 
 use std::time::Duration;
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
-const TEST_NOTE: &str = "note-test";
+use notes_core::ops::Op;
+use notes_core::store::LoadError;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, RunEvent, WebviewWindow, WindowEvent};
+use tauri_plugin_autostart::MacosLauncher;
 
-fn open_test_note(app: &AppHandle) -> tauri::Result<()> {
-    let window = WebviewWindowBuilder::new(app, TEST_NOTE, WebviewUrl::App("note.html".into()))
-        .title("Sticky note")
-        .inner_size(280.0, 300.0)
-        .resizable(false)
-        .maximizable(false)
-        .minimizable(false)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .skip_taskbar(true)
-        .always_on_bottom(true)
-        .build()?;
-    desktop::keep_on_desktop(&window)
+#[tauri::command]
+fn get_state(app: AppHandle) -> app::Snapshot {
+    app::snapshot(&app)
+}
+
+// The commands that can open or close windows are async: see `app::apply`.
+#[tauri::command]
+async fn apply_op(app: AppHandle, op: Op) -> Result<Option<String>, String> {
+    let restored = match &op {
+        Op::RestoreNote { note } => Some(note.clone()),
+        _ => None,
+    };
+    let id = app::apply(&app, op)?;
+    if let Some(note) = restored {
+        windows::lift(&app, &note);
+    }
+    Ok(id)
+}
+
+#[tauri::command]
+async fn peel_note(app: AppHandle) -> Result<String, String> {
+    let (x, y) = windows::new_note_position(&app);
+    let id = app::apply(&app, Op::CreateNote { x, y })?.ok_or("The note was not created.")?;
+    windows::lift(&app, &id);
+    Ok(id)
+}
+
+#[tauri::command]
+async fn set_enlarged(app: AppHandle, window: WebviewWindow, enlarged: bool) -> Result<(), String> {
+    windows::set_enlarged(&app, &window, enlarged).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn set_peek(app: AppHandle, on: bool) {
-    desktop::set_peek(&app, on);
+    app::set_peek(&app, on);
 }
 
 #[tauri::command]
-fn get_method() -> u8 {
-    desktop::method()
+fn close_window(window: WebviewWindow) {
+    let _ = window.close();
 }
 
-#[tauri::command]
-fn set_method(app: AppHandle, method: u8) {
-    desktop::set_method(&app, method);
+fn show_stack(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _ = windows::open_stack(&app);
+    });
 }
 
-#[tauri::command]
-fn quit(app: AppHandle) {
-    app.exit(0);
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "Show stack", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let mut tray = TrayIconBuilder::new()
+        .tooltip("Sticky Notes")
+        .menu(&Menu::with_items(app, &[&show, &quit])?)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show" => show_stack(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_stack(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+/// Stops the app with an explanation, leaving the data file as it is.
+fn refuse_to_start(message: &str) -> ! {
+    use ::windows::core::{w, HSTRING};
+    use ::windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    unsafe {
+        MessageBoxW(None, &HSTRING::from(message), w!("Sticky Notes"), MB_OK | MB_ICONERROR);
+    }
+    std::process::exit(1)
+}
+
+fn window_event(window: &tauri::Window, event: &WindowEvent) {
+    let app = window.app_handle();
+    let label = window.label();
+    let is_note = label.starts_with("note-");
+    match event {
+        // Alt+F4 must not remove a note from the desktop.
+        WindowEvent::CloseRequested { api, .. } if is_note => api.prevent_close(),
+        WindowEvent::Moved(at) if is_note => windows::moved(app, label, at.x, at.y),
+        WindowEvent::Focused(false) if is_note || label == "quickadd" => {
+            windows::lost_focus(app.clone(), label.into());
+        }
+        WindowEvent::Destroyed if is_note => {
+            windows::forget(app, label);
+            // Reopens a note that is still wanted, e.g. after Explorer restarted.
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(2));
+                while !desktop::shell_ready() {
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+                windows::sync(&app);
+            });
+        }
+        _ => {}
+    }
 }
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![set_peek, get_method, set_method, quit])
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_stack(app)))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
+        .invoke_handler(tauri::generate_handler![
+            get_state, apply_op, peel_note, set_enlarged, set_peek, close_window
+        ])
         .setup(|app| {
-            desktop::watch_foreground(app.handle());
-            open_test_note(app.handle())?;
+            let handle = app.handle();
+            let folder = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&folder)?;
+            let file = folder.join("notes.json");
+            match app::load(file.clone()) {
+                Ok(shared) => app.manage(shared),
+                Err(LoadError::NewerVersion) => refuse_to_start(
+                    "Your notes were saved by a newer version of Sticky Notes. Install that version again.",
+                ),
+                Err(LoadError::Io(error)) => refuse_to_start(&format!(
+                    "Your notes could not be read from {}: {error}",
+                    file.display()
+                )),
+            };
+            windows::init(handle);
+            tray(handle)?;
+            shortcuts::apply(handle);
+            app::apply_autostart(handle);
+            windows::sync(handle);
+            reminders::start(handle.clone());
+            // Starting with Windows shows the notes only.
+            if !std::env::args().any(|a| a == "--autostart") {
+                windows::open_stack(handle)?;
+            }
             Ok(())
         })
-        .on_window_event(|window, event| match event {
-            WindowEvent::CloseRequested { api, .. } => api.prevent_close(),
-            // Destroyed without being asked, e.g. Explorer restarted under method A.
-            WindowEvent::Destroyed if window.label() == TEST_NOTE => {
-                let app = window.app_handle().clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_secs(2));
-                    while !desktop::shell_ready() {
-                        std::thread::sleep(Duration::from_secs(1));
-                    }
-                    let _ = open_test_note(&app);
-                });
-            }
-            _ => {}
-        })
+        .on_window_event(window_event)
         .build(tauri::generate_context!())
         .expect("could not start Sticky Notes")
         .run(|_, event| {
-            // Losing the last window must not end the app; only Quit does.
+            // Closing the last window must not end the app; only Quit does.
             if let RunEvent::ExitRequested { code: None, api, .. } = event {
                 api.prevent_exit();
             }
