@@ -7,13 +7,17 @@ use std::time::Duration;
 
 use notes_core::model::Note;
 use notes_core::ops::Op;
-use notes_core::place::{place, Rect};
+use notes_core::place::{rescue, Rect};
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 
 use crate::{app, desktop};
+
+/// Held from "is this window open?" until it is, so that two threads cannot both
+/// create it. Never take it on the main thread: creating a window needs that thread.
+static CREATING: Mutex<()> = Mutex::new(());
 
 const NOTE: (f64, f64) = (280.0, 300.0);
 const LARGE: (f64, f64) = (440.0, 520.0);
@@ -50,15 +54,22 @@ fn scale(app: &AppHandle) -> f64 {
 
 /// Makes the note windows match the notes. Creates windows, see `app::apply`.
 pub fn sync(app: &AppHandle) {
+    let _guard = CREATING.lock().unwrap();
     let notes: Vec<Note> = app::state(app)
         .notes
         .into_iter()
         .filter(|n| n.deleted_at.is_none())
         .collect();
     let open = app.webview_windows();
-    for note in &notes {
+    let size = (scale(app) * NOTE.0, scale(app) * NOTE.1);
+    let rects: Vec<Rect> = notes
+        .iter()
+        .map(|n| Rect { x: n.x, y: n.y, w: size.0 as u32, h: size.1 as u32 })
+        .collect();
+    // Worked out for all notes together, so that rescued ones do not overlap.
+    for (note, moved) in notes.iter().zip(rescue(&rects, &screens(app))) {
         if !open.contains_key(&label(&note.id)) {
-            let _ = open_note(app, note);
+            let _ = open_note(app, note, moved.unwrap_or((note.x, note.y)));
         }
     }
     for (name, window) in open {
@@ -68,7 +79,7 @@ pub fn sync(app: &AppHandle) {
     }
 }
 
-fn open_note(app: &AppHandle, note: &Note) -> tauri::Result<()> {
+fn open_note(app: &AppHandle, note: &Note, (x, y): (i32, i32)) -> tauri::Result<()> {
     let name = label(&note.id);
     let window = WebviewWindowBuilder::new(app, &name, WebviewUrl::App("note.html".into()))
         .title("Sticky note")
@@ -84,17 +95,41 @@ fn open_note(app: &AppHandle, note: &Note) -> tauri::Result<()> {
         .focused(false)
         .visible(false)
         .build()?;
-    let size = Rect {
-        x: note.x,
-        y: note.y,
-        w: (NOTE.0 * scale(app)) as u32,
-        h: (NOTE.1 * scale(app)) as u32,
-    };
-    let (x, y) = place(size, &screens(app));
     app.state::<Views>().placed.lock().unwrap().insert(name, (x, y));
     window.set_position(PhysicalPosition::new(x, y))?;
+    // Showing a window activates it; hand the keyboard straight back.
+    let front = desktop::foreground();
     window.show()?;
-    desktop::keep_on_desktop(&window)
+    desktop::keep_on_desktop(&window)?;
+    // Queued behind the show, which has not necessarily happened yet.
+    app.run_on_main_thread(move || desktop::give_back(front))
+}
+
+/// Moves notes whose screen has gone. The saved position is kept, so that a note
+/// returns to its screen at the next start if the screen is back.
+pub fn keep_reachable(app: &AppHandle) {
+    let views = app.state::<Views>();
+    let mut notes: Vec<(String, WebviewWindow)> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(name, _)| name.starts_with("note-"))
+        .filter(|(name, _)| !views.enlarged.lock().unwrap().contains(name))
+        .collect();
+    notes.sort_by(|a, b| a.0.cmp(&b.0));
+    let rects: Vec<Rect> = notes
+        .iter()
+        .map(|(_, window)| {
+            let at = window.outer_position().unwrap_or_default();
+            let size = window.outer_size().unwrap_or_default();
+            Rect { x: at.x, y: at.y, w: size.width, h: size.height }
+        })
+        .collect();
+    for ((name, window), moved) in notes.iter().zip(rescue(&rects, &screens(app))) {
+        if let Some((x, y)) = moved {
+            views.placed.lock().unwrap().insert(name.clone(), (x, y));
+            let _ = window.set_position(PhysicalPosition::new(x, y));
+        }
+    }
 }
 
 /// Shows a note above everything until it loses focus.
@@ -127,7 +162,16 @@ pub fn set_enlarged(app: &AppHandle, window: &WebviewWindow, on: bool) -> tauri:
         shrink(app, window);
         return Ok(());
     }
-    app.state::<Views>().enlarged.lock().unwrap().insert(window.label().into());
+    // A drag may not be saved yet, and moves are not saved while enlarged.
+    let at = window.outer_position()?;
+    let views = app.state::<Views>();
+    let previous = views.placed.lock().unwrap().insert(window.label().into(), (at.x, at.y));
+    views.enlarged.lock().unwrap().insert(window.label().into());
+    if previous != Some((at.x, at.y)) {
+        if let Some(note) = window.label().strip_prefix("note-") {
+            let _ = app::apply(app, Op::MoveNote { note: note.into(), x: at.x, y: at.y });
+        }
+    }
     window.set_size(LogicalSize::new(LARGE.0, LARGE.1))?;
     // Keep the larger note inside the screen it is on.
     if let Some(screen) = window.current_monitor()? {
@@ -218,6 +262,7 @@ pub fn init(app: &AppHandle) {
 }
 
 pub fn open_stack(app: &AppHandle) -> tauri::Result<()> {
+    let _guard = CREATING.lock().unwrap();
     if let Some(window) = app.get_webview_window("stack") {
         window.unminimize()?;
         window.show()?;
@@ -237,6 +282,7 @@ pub fn open_stack(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn open_quick_add(app: &AppHandle) -> tauri::Result<()> {
+    let _guard = CREATING.lock().unwrap();
     if let Some(window) = app.get_webview_window("quickadd") {
         return window.set_focus();
     }

@@ -4,16 +4,38 @@
 //! it visible. Tauri's always-on-bottom keeps it behind other windows; that flag
 //! has to be cleared before a window can be raised.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use tauri::{AppHandle, Manager, WebviewWindow};
 use windows::core::w;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetForegroundWindow, GetWindow, SetWindowLongPtrW, GWLP_HWNDPARENT, GW_OWNER,
+    FindWindowW, GetForegroundWindow, GetWindow, GetWindowThreadProcessId, IsWindow,
+    SetForegroundWindow, SetWindowLongPtrW, GWLP_HWNDPARENT, GW_OWNER,
 };
 
 static PEEKING: AtomicBool = AtomicBool::new(false);
+/// The window that had the keyboard before the notes were brought forward.
+static BEFORE_PEEK: AtomicIsize = AtomicIsize::new(0);
+
+/// The window now in use.
+pub fn foreground() -> isize {
+    unsafe { GetForegroundWindow() }.0 as isize
+}
+
+fn ours(window: isize) -> bool {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(HWND(window as *mut _), Some(&mut process)) };
+    process == std::process::id()
+}
+
+/// Returns the keyboard to `window` if one of this app's windows took it.
+pub fn give_back(window: isize) {
+    let handle = HWND(window as *mut _);
+    if window != 0 && ours(foreground()) && unsafe { IsWindow(Some(handle)) }.as_bool() {
+        let _ = unsafe { SetForegroundWindow(handle) };
+    }
+}
 
 fn program_manager() -> Option<HWND> {
     unsafe { FindWindowW(w!("Progman"), None) }.ok()
@@ -56,16 +78,30 @@ pub fn peeking() -> bool {
 
 /// Brings every note to the front, or sends them all back.
 pub fn set_peek(app: &AppHandle, on: bool) {
-    PEEKING.store(on, Ordering::SeqCst);
-    for (label, window) in app.webview_windows() {
-        if !label.starts_with("note-") {
-            continue;
-        }
+    let was = PEEKING.swap(on, Ordering::SeqCst);
+    if on && !was {
+        let front = foreground();
+        BEFORE_PEEK.store(if ours(front) { 0 } else { front }, Ordering::SeqCst);
+    }
+    let notes: Vec<WebviewWindow> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(label, _)| label.starts_with("note-"))
+        .map(|(_, window)| window)
+        .collect();
+    for window in &notes {
         if on {
-            raise(&window);
-            let _ = window.set_focus();
+            raise(window);
         } else {
-            lower(&window);
+            lower(window);
         }
+    }
+    if on {
+        // One note takes the keyboard, so that Esc works.
+        if let Some(window) = notes.first() {
+            let _ = window.set_focus();
+        }
+    } else if was {
+        give_back(BEFORE_PEEK.swap(0, Ordering::SeqCst));
     }
 }

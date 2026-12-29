@@ -118,6 +118,25 @@ pub fn apply(state: &mut State, op: Op, now: i64) -> Result<Option<String>, OpEr
     Ok(None)
 }
 
+/// Adds a task to `note`, or to a new note at `at` if there is none to use.
+/// Returns the id of the note the task went on.
+pub fn quick_add(
+    state: &mut State,
+    note: Option<&str>,
+    text: &str,
+    at: (i32, i32),
+    now: i64,
+) -> Result<String, OpError> {
+    let text = required(text)?;
+    let existing = note.filter(|id| state.notes.iter().any(|n| n.id == *id && n.deleted_at.is_none()));
+    let note = match existing {
+        Some(id) => id.to_string(),
+        None => apply(state, Op::CreateNote { x: at.0, y: at.1 }, now)?.ok_or(OpError::NotFound)?,
+    };
+    apply(state, Op::AddTask { note: note.clone(), text }, now)?;
+    Ok(note)
+}
+
 /// Tasks still to do, across all notes that are not removed.
 pub fn open_count(state: &State) -> usize {
     state
@@ -211,6 +230,31 @@ mod tests {
         let mut s = State::default();
         let op = Op::DeleteNote { note: "99".into() };
         assert_eq!(apply(&mut s, op, 1), Err(OpError::NotFound));
+    }
+
+    #[test]
+    fn quick_add_makes_a_note_when_there_is_none() {
+        let mut s = State::default();
+        let n = quick_add(&mut s, None, "  call the bank ", (5, 6), 100).unwrap();
+        assert_eq!(s.notes[0].id, n);
+        assert_eq!(s.notes[0].tasks[0].text, "call the bank");
+        assert_eq!((s.notes[0].x, s.notes[0].y), (5, 6));
+    }
+
+    #[test]
+    fn quick_add_uses_the_chosen_note_unless_it_was_removed() {
+        let mut s = State::default();
+        let n = note(&mut s);
+        assert_eq!(quick_add(&mut s, Some(&n), "a", (0, 0), 100).unwrap(), n);
+        apply(&mut s, Op::DeleteNote { note: n.clone() }, 101).unwrap();
+        assert_ne!(quick_add(&mut s, Some(&n), "b", (0, 0), 102).unwrap(), n);
+    }
+
+    #[test]
+    fn quick_add_with_blank_text_changes_nothing() {
+        let mut s = State::default();
+        assert_eq!(quick_add(&mut s, None, " ", (0, 0), 1), Err(OpError::EmptyText));
+        assert!(s.notes.is_empty());
     }
 
     #[test]

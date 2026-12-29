@@ -15,6 +15,8 @@ interface View {
   send: (op: Op) => void
   timer?: ReturnType<typeof setTimeout>
   undo?: () => void
+  /** Set while a note removal is waiting out its undo time. */
+  cancelRemoval?: () => void
 }
 
 const views = new WeakMap<HTMLElement, View>()
@@ -100,6 +102,9 @@ function renderTasks(list: HTMLElement, tasks: Task[]) {
 
 function toast(root: HTMLElement, view: View, message: string, ms: number, undo: () => void, then?: () => void) {
   clearTimeout(view.timer)
+  // Only one undo is offered at a time, so never leave a removal half done.
+  view.cancelRemoval?.()
+  view.cancelRemoval = undefined
   const box = find(root, '.toast')
   find(box, 'span').textContent = message
   box.hidden = false
@@ -130,16 +135,18 @@ function listen(root: HTMLElement, view: View) {
       toast(root, view, 'Task deleted', TASK_UNDO_MS, () => view.send({ type: 'restoreTask', note, task }))
     } else if (has('data-remove-note')) {
       find(root, '.paper').classList.add('removing')
-      toast(
-        root, view, 'Removing this note', NOTE_UNDO_MS,
-        () => find(root, '.paper').classList.remove('removing'),
-        () => view.send({ type: 'deleteNote', note }),
-      )
+      const cancel = () => find(root, '.paper').classList.remove('removing')
+      toast(root, view, 'Removing this note', NOTE_UNDO_MS, cancel, () => {
+        view.cancelRemoval = undefined
+        view.send({ type: 'deleteNote', note })
+      })
+      view.cancelRemoval = cancel
     } else if (has('data-undo')) {
       clearTimeout(view.timer)
       find(root, '.toast').hidden = true
       view.undo?.()
       view.undo = undefined
+      view.cancelRemoval = undefined
     } else if (has('data-palette')) {
       const swatches = find(root, '.swatches')
       swatches.hidden = !swatches.hidden

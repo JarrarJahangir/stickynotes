@@ -48,6 +48,13 @@ pub fn load(path: PathBuf) -> Result<Shared, store::LoadError> {
     })
 }
 
+impl Shared {
+    /// The notes file was damaged when the app started.
+    pub fn recovered(&self) -> bool {
+        self.recovered
+    }
+}
+
 pub fn state(app: &AppHandle) -> State {
     app.state::<Shared>().data.lock().unwrap().clone()
 }
@@ -97,6 +104,20 @@ pub fn apply(app: &AppHandle, op: Op) -> Result<Option<String>, String> {
         shortcuts::apply(app);
         apply_autostart(app);
     }
+    publish(app);
+    windows::sync(app);
+    Ok(id)
+}
+
+/// Adds a task from the quick add window, making a note for it if need be.
+pub fn quick_add(app: &AppHandle, note: Option<String>, text: &str) -> Result<String, String> {
+    let at = windows::new_note_position(app);
+    let id = change(app, |state| {
+        let result = ops::quick_add(state, note.as_deref(), text, at, now());
+        let ok = result.is_ok();
+        (result, ok)
+    })
+    .map_err(|e| e.to_string())?;
     publish(app);
     windows::sync(app);
     Ok(id)

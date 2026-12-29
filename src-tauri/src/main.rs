@@ -7,9 +7,11 @@ mod reminders;
 mod shortcuts;
 mod windows;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use notes_core::ops::Op;
+use notes_core::startup::show_stack as show_stack_at_start;
 use notes_core::store::LoadError;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -40,6 +42,17 @@ async fn peel_note(app: AppHandle) -> Result<String, String> {
     let (x, y) = windows::new_note_position(&app);
     let id = app::apply(&app, Op::CreateNote { x, y })?.ok_or("The note was not created.")?;
     windows::lift(&app, &id);
+    Ok(id)
+}
+
+#[tauri::command]
+async fn quick_add(app: AppHandle, note: Option<String>, text: String) -> Result<String, String> {
+    // Shown, so that it is clear which note a brand new task went to.
+    let existed = app::state(&app).notes.len();
+    let id = app::quick_add(&app, note, &text)?;
+    if app::state(&app).notes.len() > existed {
+        windows::lift(&app, &id);
+    }
     Ok(id)
 }
 
@@ -104,6 +117,24 @@ fn refuse_to_start(message: &str) -> ! {
     std::process::exit(1)
 }
 
+/// One pass reopens every note, however many were destroyed together.
+static REOPENING: AtomicBool = AtomicBool::new(false);
+
+fn reopen_notes_later(app: AppHandle) {
+    if REOPENING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        while !desktop::shell_ready() {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        // Cleared first: a note destroyed during the pass gets another one.
+        REOPENING.store(false, Ordering::SeqCst);
+        windows::sync(&app);
+    });
+}
+
 fn window_event(window: &tauri::Window, event: &WindowEvent) {
     let app = window.app_handle();
     let label = window.label();
@@ -118,14 +149,7 @@ fn window_event(window: &tauri::Window, event: &WindowEvent) {
         WindowEvent::Destroyed if is_note => {
             windows::forget(app, label);
             // Reopens a note that is still wanted, e.g. after Explorer restarted.
-            let app = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(2));
-                while !desktop::shell_ready() {
-                    std::thread::sleep(Duration::from_secs(1));
-                }
-                windows::sync(&app);
-            });
+            reopen_notes_later(app.clone());
         }
         _ => {}
     }
@@ -138,7 +162,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .invoke_handler(tauri::generate_handler![
-            get_state, apply_op, peel_note, set_enlarged, set_peek, close_window
+            get_state, apply_op, peel_note, quick_add, set_enlarged, set_peek, close_window
         ])
         .setup(|app| {
             let handle = app.handle();
@@ -159,12 +183,21 @@ fn main() {
             tray(handle)?;
             shortcuts::apply(handle);
             app::apply_autostart(handle);
-            windows::sync(handle);
             reminders::start(handle.clone());
-            // Starting with Windows shows the notes only.
-            if !std::env::args().any(|a| a == "--autostart") {
-                windows::open_stack(handle)?;
-            }
+            let shared = handle.state::<app::Shared>();
+            let stack = show_stack_at_start(
+                std::env::args().any(|a| a == "--autostart"),
+                shared.recovered(),
+                &shared.shortcut_errors.lock().unwrap(),
+            );
+            // Off the main thread: it must not wait for the window creation lock.
+            let handle = handle.clone();
+            std::thread::spawn(move || {
+                windows::sync(&handle);
+                if stack {
+                    let _ = windows::open_stack(&handle);
+                }
+            });
             Ok(())
         })
         .on_window_event(window_event)

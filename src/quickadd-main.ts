@@ -1,13 +1,25 @@
 import '@fontsource/patrick-hand'
-import { apply, closeWindow, getState, peelNote } from './api'
+import { closeWindow, getState, quickAdd } from './api'
 import './paper.css'
-import { pickNote } from './quickadd'
+import { pickNote, submitter } from './quickadd'
 
 const LAST = 'quick-add-note'
 const box = document.querySelector<HTMLInputElement>('[data-quick-text]')!
 const choices = document.querySelector<HTMLElement>('.choices')!
 let selected: string | null = null
-let saving = false
+const problem = document.querySelector<HTMLElement>('.save-error')!
+
+const submit = submitter(
+  quickAdd,
+  (note) => {
+    localStorage.setItem(LAST, note)
+    void closeWindow()
+  },
+  (message) => {
+    problem.textContent = `Not added: ${message}`
+    problem.hidden = false
+  },
+)
 
 function choose(id: string | null) {
   selected = id
@@ -34,14 +46,8 @@ void getState().then(({ state }) => {
   choose(pickNote(notes, localStorage.getItem(LAST)))
 })
 
-box.addEventListener('keydown', async (event) => {
-  const text = box.value.trim()
-  if (event.key !== 'Enter' || event.isComposing || !text || saving) return
-  saving = true
-  const note = selected ?? (await peelNote())
-  await apply({ type: 'addTask', note, text })
-  localStorage.setItem(LAST, note)
-  await closeWindow()
+box.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.isComposing) void submit(selected, box.value)
 })
 
 document.addEventListener('keydown', (event) => {

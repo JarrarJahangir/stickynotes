@@ -56,6 +56,7 @@ for (const type of ['pointerup', 'pointermove', 'pointerleave']) {
 
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return
+  ;(document.activeElement as HTMLElement | null)?.blur()
   if (enlarged) void resize(false)
   else if (peeking) void setPeek(false)
 })

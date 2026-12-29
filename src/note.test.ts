@@ -79,6 +79,16 @@ describe('renderNote', () => {
     expect(sent).toEqual([{ type: 'deleteNote', note: '1' }])
   })
 
+  it('cancels a pending note removal, visibly, when a task is deleted meanwhile', () => {
+    vi.useFakeTimers()
+    renderNote(root, note({ tasks: [task('7', 'a')] }), send)
+    $('[data-remove-note]').click()
+    $('[data-delete-task]').click()
+    vi.advanceTimersByTime(20_000)
+    expect(sent).toEqual([{ type: 'deleteTask', note: '1', task: '7' }])
+    expect($('.paper').classList.contains('removing')).toBe(false)
+  })
+
   it('does not send an emptied task, and restores its text', () => {
     renderNote(root, note({ tasks: [task('7', 'keep me')] }), send)
     const text = $('[data-task-text]')
