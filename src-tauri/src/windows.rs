@@ -146,7 +146,9 @@ pub fn new_note_position(app: &AppHandle) -> (i32, i32) {
     let step = app::state(app).notes.iter().filter(|n| n.deleted_at.is_none()).count() % 6;
     let step = (step as f64 * 28.0 * scale) as i32;
     let width = ((NOTE.0 + 16.0) * scale) as i32;
-    let anchor = app.get_webview_window("stack").and_then(|w| {
+    // A minimized window reports a position far off screen.
+    let stack = app.get_webview_window("stack").filter(|w| !w.is_minimized().unwrap_or(false));
+    let anchor = stack.and_then(|w| {
         Some((w.outer_position().ok()?, w.outer_size().ok()?))
     });
     let (x, y) = match anchor {

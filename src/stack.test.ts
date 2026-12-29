@@ -118,3 +118,9 @@ describe('recording a shortcut', () => {
     expect(button().textContent).toBe('Click to set')
   })
 })
+
+it('has a minimize button as well as a close button', () => {
+  renderStack(root, snapshot([]))
+  expect(root.querySelector('header [data-minimize]')?.getAttribute('aria-label')).toBe('Minimize')
+  expect(root.querySelector('header [data-close]')).not.toBeNull()
+})

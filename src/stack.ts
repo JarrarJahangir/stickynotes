@@ -5,7 +5,8 @@ const SKELETON = `
 <main class="panel">
   <header data-tauri-drag-region>
     <h1 data-tauri-drag-region>Sticky Notes</h1>
-    <button data-close aria-label="Close">×</button>
+    <button data-minimize aria-label="Minimize" title="Minimize">–</button>
+    <button data-close aria-label="Close" title="Close">×</button>
   </header>
   <button class="pad" data-peel aria-label="Take a new note">
     <i></i><i></i>

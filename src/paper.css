@@ -124,6 +124,7 @@ li > [data-toggle] { opacity: 1; }
 .panel { position: fixed; inset: 10px; display: flex; flex-direction: column; gap: 14px; padding: 12px 16px 16px; overflow-y: auto; background: #eef0f4; border-radius: 12px; box-shadow: 0 4px 12px rgb(0 0 0 / 0.3); }
 .panel header { display: flex; justify-content: space-between; align-items: center; cursor: grab; }
 .panel h1 { flex: 1; margin: 0; font: 26px var(--hand); }
+.panel header button { width: 28px; height: 26px; padding: 0; font-size: 18px; line-height: 1; }
 .panel h2 { margin: 0 0 6px; font-size: 13px; }
 .pad { position: relative; flex: none; width: 190px; height: 180px; margin: 4px auto 8px; padding: 0; }
 .pad:hover { background: none; }

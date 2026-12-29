@@ -1,5 +1,5 @@
 import '@fontsource/patrick-hand'
-import { apply, closeWindow, getState, onState, pauseShortcuts, peelNote } from './api'
+import { apply, closeWindow, getState, minimizeWindow, onState, pauseShortcuts, peelNote } from './api'
 import './paper.css'
 import { recordShortcuts, renderStack } from './stack'
 import type { Settings, Snapshot } from './types'
@@ -24,6 +24,7 @@ root.addEventListener('click', (event) => {
   const button = (event.target as Element).closest('button')
   if (!button) return
   if (button.hasAttribute('data-close')) void closeWindow()
+  else if (button.hasAttribute('data-minimize')) void minimizeWindow()
   else if (button.dataset.restore) void apply({ type: 'restoreNote', note: button.dataset.restore })
   else if (button.hasAttribute('data-peel') && !button.classList.contains('peeling')) {
     button.classList.add('peeling')

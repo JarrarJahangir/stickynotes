@@ -77,6 +77,11 @@ fn set_peek(app: AppHandle, on: bool) {
 }
 
 #[tauri::command]
+fn minimize_window(window: WebviewWindow) {
+    let _ = window.minimize();
+}
+
+#[tauri::command]
 fn close_window(window: WebviewWindow) {
     let _ = window.close();
 }
@@ -177,7 +182,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .invoke_handler(tauri::generate_handler![
-            get_state, apply_op, peel_note, quick_add, set_enlarged, set_peek, pause_shortcuts, close_window
+            get_state, apply_op, peel_note, quick_add, set_enlarged, set_peek, pause_shortcuts, minimize_window, close_window
         ])
         .setup(|app| {
             let handle = app.handle();
